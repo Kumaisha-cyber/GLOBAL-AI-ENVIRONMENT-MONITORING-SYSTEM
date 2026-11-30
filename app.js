@@ -39,7 +39,7 @@ function renderInsights(d){
  const first=vals[0],last=vals[vals.length-1];
  const trend=vals.length>1?(last>first+5?"rising":last<first-5?"falling":"mostly steady"):"not available";
  const tips=Number.isFinite(n)&&n>100?"Air quality is elevated. Consider checking local official advisories and reducing prolonged strenuous outdoor activity if advised.":Number.isFinite(n)&&n>50?"Sensitive individuals may wish to follow local air-quality guidance.":"Continue checking local updates; model estimates can change.";
- $("insights").textContent="Current modelled AQI: "+(Number.isFinite(n)?Math.round(n)+" · "+band(n):"unavailable")+". Highest listed pollutant concentration: "+(dominant?dominant[0]+" ("+fmt(dominant[1])+" µg/m³)":"not available")+". "+tips;
+ $("basicInsights").textContent="Current modelled AQI: "+(Number.isFinite(n)?Math.round(n)+" · "+band(n):"unavailable")+". Highest listed pollutant concentration: "+(dominant?dominant[0]+" ("+fmt(dominant[1])+" µg/m³)":"not available")+". "+tips;
  $("trendSummary").textContent="Next 24-hour model trend: "+trend+(Number.isFinite(first)&&Number.isFinite(last)?" (first "+Math.round(first)+" → last "+Math.round(last)+").":"; forecast samples are not a guarantee.");
 }
 async function loadWatchlist(){
@@ -52,10 +52,16 @@ async function loadWatchlist(){
    const d=await r.json(),v=d.current?.us_aqi;card.querySelector("strong").textContent=v==null?"—":Math.round(v);card.querySelector("p").textContent=v==null?"AQI unavailable":band(Number(v))+" · model estimate";
   }catch{card.querySelector("p").textContent="Data unavailable"}
  }));
+ const ranked=[...root.children].map((card,i)=>({name:cities[i][0],aqi:Number(card.querySelector("strong").textContent)})).filter(x=>Number.isFinite(x.aqi)).sort((a,b)=>a.aqi-b.aqi);
+ const list=$("cityRanking");list.replaceChildren();
+ if(!ranked.length){const li=document.createElement("li");li.textContent="No ranking available — city data could not be loaded.";list.append(li);}
+ else ranked.forEach((item,i)=>{const li=document.createElement("li");li.textContent=(i+1)+". "+item.name+" — AQI "+item.aqi+" ("+band(item.aqi)+")";list.append(li);});
 }
 
 function draw(d){
  const h=d.hourly||{};if(chart)chart.destroy();
+ const vals=(h.us_aqi||[]).slice(0,24).map(Number).filter(Number.isFinite);
+ const stats=$("forecastStats");if(vals.length){const avg=vals.reduce((a,b)=>a+b,0)/vals.length;stats.children[0].querySelector("strong").textContent=Math.round(avg);stats.children[1].querySelector("strong").textContent=Math.round(Math.min(...vals));stats.children[2].querySelector("strong").textContent=Math.round(Math.max(...vals));}else stats.querySelectorAll("strong").forEach(x=>x.textContent="—");
  chart=new Chart($("chart"),{type:"line",data:{labels:(h.time||[]).slice(0,24).map(t=>t.slice(11,16)),datasets:[{label:"US AQI",data:(h.us_aqi||[]).slice(0,24),borderColor:"#58e0a3",backgroundColor:"rgba(88,224,163,.12)",fill:true,tension:.3}]},options:{responsive:true,plugins:{legend:{display:true,labels:{color:"#d8e6ed"}}},scales:{x:{ticks:{color:"#91a9ba",maxTicksLimit:8}},y:{beginAtZero:true,ticks:{color:"#91a9ba"}}}}});
 }
 async function askAI(action,extra){
@@ -64,6 +70,7 @@ async function askAI(action,extra){
  if(!r.ok)throw Error("AI service is not connected. Configure the secure Cloudflare Worker.");
  return (await r.json()).text;
 }
+$("refreshData").onclick=async()=>{try{await load(place,false);await loadWatchlist();}catch(e){$("updated").textContent=e.message}};
 $("search").onclick=async()=>{try{const p=await locate($("city").value.trim());await load(p)}catch(e){$("updated").textContent=e.message}};
 $("city").onkeydown=e=>{if(e.key==="Enter")$("search").click()};
 $("city").oninput=async()=>{

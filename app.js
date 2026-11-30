@@ -74,7 +74,7 @@ async function askAI(action,extra){
 const QUICK_CITIES=[["Chennai",13.0827,80.2707,"India"],["Coimbatore",11.0168,76.9558,"India"],["Madurai",9.9252,78.1198,"India"],["Ramanathapuram",9.3639,78.8395,"India"],["Delhi",28.6139,77.209,"India"],["Mumbai",19.076,72.8777,"India"],["London",51.5072,-.1276,"United Kingdom"],["Tokyo",35.6762,139.6503,"Japan"]];
 function getFavorites(){try{return JSON.parse(localStorage.getItem("globalAiFavorites")||"[]")}catch(e){return []}}
 function saveFavorites(items){try{localStorage.setItem("globalAiFavorites",JSON.stringify(items));return true}catch(e){return false}}
-function renderFavorites(){const root=$("favorites"),items=getFavorites();root.replaceChildren();if(!items.length){const n=document.createElement("span");n.className="note";n.textContent="No saved cities yet.";root.append(n);return}items.forEach((p,i)=>{const b=document.createElement("button");b.type="button";b.textContent=p.name+" ×";b.title="Open saved city; right-click to remove";b.onclick=()=>load(p).catch(e=>$("updated").textContent=e.message);b.oncontextmenu=e=>{e.preventDefault();const next=getFavorites();next.splice(i,1);saveFavorites(next);renderFavorites()};root.append(b)})}
+function renderFavorites(){const root=$("favorites"),items=getFavorites();root.replaceChildren();if(!items.length){const n=document.createElement("span");n.className="note";n.textContent="No saved cities yet.";root.append(n);return}items.forEach((p,i)=>{const wrap=document.createElement("span");wrap.className="favorite-item";const b=document.createElement("button");b.type="button";b.textContent=p.name;b.onclick=()=>load(p).catch(e=>$("updated").textContent=e.message);const remove=document.createElement("button");remove.type="button";remove.className="favorite-remove";remove.textContent="×";remove.setAttribute("aria-label","Remove "+p.name+" from favourites");remove.onclick=()=>{const next=getFavorites();next.splice(i,1);saveFavorites(next);renderFavorites()};wrap.append(b,remove);root.append(wrap)})}
 function initQuickCities(){
  const root=$("quickCities");QUICK_CITIES.forEach(([name,latitude,longitude,country])=>{const b=document.createElement("button");b.type="button";b.textContent=name;b.onclick=()=>load({name,country,latitude,longitude});root.append(b)});
  $("favoriteToggle").onclick=()=>{const items=getFavorites();if(items.some(x=>x.latitude===place.latitude&&x.longitude===place.longitude)){$("favoriteToggle").textContent="★ Already saved";return}items.push(place);if(saveFavorites(items)){renderFavorites();$("favoriteToggle").textContent="★ Saved"}else $("updated").textContent="Could not save favourites in this browser."};
@@ -126,3 +126,12 @@ if(typeof L!=="undefined"){
  map.on("click",e=>load({name:"Selected map point",country:"",latitude:e.latlng.lat,longitude:e.latlng.lng},false));
 }
 initQuickCities();load(place,false).catch(()=>{});loadWatchlist();
+
+function initEcoTracker(){
+ const checks=[...document.querySelectorAll(".eco-check")],key="globalAiEcoChecklist-"+new Date().toISOString().slice(0,10);
+ let saved=[];try{saved=JSON.parse(localStorage.getItem(key)||"[]")}catch{}
+ checks.forEach(box=>{box.checked=saved.includes(box.value);box.addEventListener("change",update)});
+ function update(){const done=checks.filter(x=>x.checked).length,percent=Math.round(done/checks.length*100);$("ecoProgressText").textContent=done+" of "+checks.length+" actions completed";$("ecoProgressPercent").textContent=percent+"%";$("ecoProgressBar").style.width=percent+"%";$("ecoMessage").textContent=done===5?"Excellent! You completed all five eco actions today.":done===0?"Choose one small action to get started.":"Good progress — every positive action counts.";try{localStorage.setItem(key,JSON.stringify(checks.filter(x=>x.checked).map(x=>x.value)))}catch{$("ecoMessage").textContent+=" Browser storage is unavailable, so progress may not persist."}}
+ $("resetEco").addEventListener("click",()=>{checks.forEach(x=>x.checked=false);update()});update();
+}
+initEcoTracker();

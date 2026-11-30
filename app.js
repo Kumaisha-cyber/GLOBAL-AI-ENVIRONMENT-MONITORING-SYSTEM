@@ -1,47 +1,35 @@
 const AQ="https://air-quality-api.open-meteo.com/v1/air-quality",GEO="https://geocoding-api.open-meteo.com/v1/search";
 let place={name:"Coimbatore",country:"India",latitude:11.0168,longitude:76.9558},air,map,marker,chart;
-const WORKER_URL=""; // Optional: connect a deployed Cloudflare Worker URL here. Never put API keys in this file.
+const WORKER_URL=""; // Add your deployed Cloudflare Worker URL here. Never put an API key in this file.
 const $=id=>document.getElementById(id),fmt=x=>x==null?"—":Number(x).toFixed(1);
 const band=n=>n<=50?"Good":n<=100?"Moderate":n<=150?"Unhealthy for sensitive groups":n<=200?"Unhealthy":n<=300?"Very unhealthy":"Hazardous";
 async function locate(q){
- if(!q)throw Error("Enter a city name first.");
+ if(!q)throw Error("Please enter a city name.");
  const r=await fetch(GEO+"?"+new URLSearchParams({name:q,count:10,language:"en",format:"json"}));
- if(!r.ok)throw Error("City search is temporarily unavailable.");
- const items=(await r.json()).results||[];
+ if(!r.ok)throw Error("City search service is temporarily unavailable.");
+ const d=await r.json(),items=d.results||[];
  if(!items.length)throw Error("City not found. Check spelling or add the state/country.");
- const clean=s=>(s||"").toLowerCase().trim();
- const exact=items.find(x=>clean(x.name)===clean(q)||clean(x.name+", "+x.country)===clean(q));
- const p=exact||items[0];
- return {name:p.name,country:p.country,admin1:p.admin1||"",latitude:p.latitude,longitude:p.longitude};
-}
-function insights(c){
- const n=Number(c.us_aqi),parts=[];
- if(!Number.isFinite(n))return "AQI is not available for this location at the moment. Try again later. Values are model estimates, not local sensor measurements.";
- parts.push("Current modelled US AQI is "+Math.round(n)+" — "+band(n)+".");
- if(c.pm2_5!=null)parts.push("PM2.5: "+fmt(c.pm2_5)+" µg/m³.");
- if(c.pm10!=null)parts.push("PM10: "+fmt(c.pm10)+" µg/m³.");
- if(n<=50)parts.push("Air quality is currently in the Good category. Continue normal outdoor activities while following local advisories.");
- else if(n<=100)parts.push("Air quality is Moderate. People who are unusually sensitive to air pollution may choose to monitor local updates.");
- else if(n<=150)parts.push("This category may affect sensitive groups. Consider checking official local air-quality guidance before prolonged outdoor activity.");
- else parts.push("Air quality is in a higher concern category. Check official local advisories for current public guidance.");
- parts.push("This is an automated educational interpretation, not medical advice. Data source: Open-Meteo/CAMS model estimates.");
- return parts.join(" ");
+ const normalized=q.toLowerCase().trim();
+ const p=items.find(x=>(x.name+", "+(x.admin1||"")+", "+(x.country||"")).toLowerCase()===normalized)
+   ||items.find(x=>x.name.toLowerCase()===normalized)||items[0];
+ return {name:p.name,country:p.country,admin1:p.admin1,latitude:p.latitude,longitude:p.longitude};
 }
 async function load(p,zoom=true){
  $("updated").textContent="Loading air-quality data…";$("place").textContent=p.name+", "+(p.country||"");
- const u=new URLSearchParams({latitude:p.latitude,longitude:p.longitude,current:"us_aqi,pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",hourly:"us_aqi",forecast_days:"2",timezone:"auto"});
- const r=await fetch(AQ+"?"+u);if(!r.ok)throw Error("Air-quality provider could not return data.");
- const d=await r.json();if(!d.current)throw Error("No current air-quality data is available for this location.");
- place=p;air=d;const c=d.current,n=Number(c.us_aqi);
- $("updated").textContent="Model time: "+(c.time||"not supplied")+" · "+(d.timezone||"local time")+" · Open-Meteo/CAMS";
- $("aqi").textContent=Number.isFinite(n)?Math.round(n):"—";$("category").textContent=Number.isFinite(n)?band(n):"Unavailable";
- $("bar").style.width=Number.isFinite(n)?Math.min(100,n/3.5)+"%":"0%";
- $("pm25").textContent=fmt(c.pm2_5);$("pm10").textContent=fmt(c.pm10);$("no2").textContent=fmt(c.nitrogen_dioxide);
- $("vpm25").textContent=fmt(c.pm2_5)+" µg/m³";$("vpm10").textContent=fmt(c.pm10)+" µg/m³";
- $("o3").textContent=fmt(c.ozone)+" µg/m³";$("so2").textContent=fmt(c.sulphur_dioxide)+" µg/m³";$("co").textContent=fmt(c.carbon_monoxide)+" µg/m³";
- $("insights").textContent=insights(c);$("analysis").textContent=insights(c);
- if(marker)marker.setLatLng([p.latitude,p.longitude]);if(zoom&&map)map.setView([p.latitude,p.longitude],7);
- draw(d);
+ try{
+  const u=new URLSearchParams({latitude:p.latitude,longitude:p.longitude,current:"us_aqi,pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",hourly:"us_aqi",forecast_days:"2",timezone:"auto"});
+  const r=await fetch(AQ+"?"+u);if(!r.ok)throw Error("Air-quality provider could not return data for this location.");
+  const d=await r.json();if(!d.current)throw Error("No current air-quality data is available for this location.");
+  place=p;air=d;const c=d.current,n=Number(c.us_aqi);
+  $("updated").textContent="Model time: "+(c.time||"not supplied")+" · "+(d.timezone||"local time")+" · Open-Meteo/CAMS";
+  $("aqi").textContent=Number.isFinite(n)?Math.round(n):"—";$("category").textContent=Number.isFinite(n)?band(n):"Unavailable";
+  $("bar").style.width=Number.isFinite(n)?Math.min(100,n/3.5)+"%":"0%";
+  $("pm25").textContent=fmt(c.pm2_5);$("pm10").textContent=fmt(c.pm10);$("no2").textContent=fmt(c.nitrogen_dioxide);
+  $("vpm25").textContent=fmt(c.pm2_5)+" µg/m³";$("vpm10").textContent=fmt(c.pm10)+" µg/m³";
+  $("o3").textContent=fmt(c.ozone)+" µg/m³";$("so2").textContent=fmt(c.sulphur_dioxide)+" µg/m³";$("co").textContent=fmt(c.carbon_monoxide)+" µg/m³";
+  if(marker)marker.setLatLng([p.latitude,p.longitude]);if(zoom&&map)map.setView([p.latitude,p.longitude],7);
+  draw(d);$("analysis").textContent="Location loaded. Select Analyse current location for an explanation.";
+ }catch(e){$("updated").textContent=e.message;throw e;}
 }
 function draw(d){
  const h=d.hourly||{};if(chart)chart.destroy();
@@ -50,36 +38,42 @@ function draw(d){
 async function askAI(action,extra){
  if(!WORKER_URL)return null;
  const r=await fetch(WORKER_URL.replace(/\/$/,"")+"/api/ai",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,location:place,airQuality:air?.current,...extra})});
- if(!r.ok)throw Error("Secure AI service is not connected.");
+ if(!r.ok)throw Error("AI service is not connected. Configure the secure Cloudflare Worker.");
  return (await r.json()).text;
 }
-$("search").onclick=async()=>{try{await load(await locate($("city").value.trim()))}catch(e){$("updated").textContent=e.message}};
+$("search").onclick=async()=>{try{const p=await locate($("city").value.trim());await load(p)}catch(e){$("updated").textContent=e.message}};
 $("city").onkeydown=e=>{if(e.key==="Enter")$("search").click()};
 $("city").oninput=async()=>{
  const q=$("city").value.trim();if(q.length<3)return;
- try{const r=await fetch(GEO+"?"+new URLSearchParams({name:q,count:6,language:"en",format:"json"}));const d=await r.json();$("cityOptions").replaceChildren(...(d.results||[]).map(p=>{const o=document.createElement("option");o.value=[p.name,p.admin1,p.country].filter(Boolean).join(", ");return o}))}catch{}
+ try{const r=await fetch(GEO+"?"+new URLSearchParams({name:q,count:6,language:"en",format:"json"}));const d=await r.json();
+  $("cityOptions").replaceChildren(...(d.results||[]).map(p=>{const o=document.createElement("option");o.value=[p.name,p.admin1,p.country].filter(Boolean).join(", ");return o}));
+ }catch{}
 };
 $("downloadReport").onclick=()=>{
  if(!air?.current){$("updated").textContent="Load a city before downloading its report.";return}
- const c=air.current,rows=[["GLOBAL AI — Air Quality Report"],["City",place.name],["Country",place.country||""],["Latitude",place.latitude],["Longitude",place.longitude],["Model timestamp",c.time||""],["Provider","Open-Meteo / CAMS"],["Data type","Model estimate; not a ground sensor reading"],["US AQI",c.us_aqi??""],["Category",c.us_aqi==null?"Unavailable":band(Number(c.us_aqi))],["PM2.5 (µg/m³)",c.pm2_5??""],["PM10 (µg/m³)",c.pm10??""],["NO2 (µg/m³)",c.nitrogen_dioxide??""],["Ozone (µg/m³)",c.ozone??""],["SO2 (µg/m³)",c.sulphur_dioxide??""],["CO (µg/m³)",c.carbon_monoxide??""]];
+ const c=air.current,rows=[["GLOBAL AI Air Quality Report"],["City",place.name],["Country",place.country||""],["Latitude",place.latitude],["Longitude",place.longitude],["Model time",c.time||""],["Provider","Open-Meteo / CAMS"],["Data type","Model estimate, not ground sensor reading"],["US AQI",c.us_aqi??""],["AQI category",c.us_aqi==null?"Unavailable":band(Number(c.us_aqi))],["PM2.5 µg/m³",c.pm2_5??""],["PM10 µg/m³",c.pm10??""],["NO2 µg/m³",c.nitrogen_dioxide??""],["O3 µg/m³",c.ozone??""],["SO2 µg/m³",c.sulphur_dioxide??""],["CO µg/m³",c.carbon_monoxide??""]];
  const csv=rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n");
  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="GLOBAL-AI-"+place.name.replace(/[^a-z0-9]/gi,"-")+"-report.csv";a.click();URL.revokeObjectURL(url);
 };
-$("analyze").onclick=async()=>{try{$("analysis").textContent=await askAI("analysis",{})||insights(air?.current||{})}catch(e){$("analysis").textContent=insights(air?.current||{})+" "+e.message}};
+$("analyze").onclick=async()=>{
+ const c=air?.current||{},n=Number(c.us_aqi);
+ const fallback=Number.isFinite(n)?place.name+" modelled US AQI: "+n+" ("+band(n)+"). PM2.5: "+fmt(c.pm2_5)+" µg/m³; PM10: "+fmt(c.pm10)+" µg/m³. These are model estimates, not ground-sensor readings. Check official local advisories.":"AQI is unavailable.";
+ try{$("analysis").textContent=await askAI("analysis",{})||fallback}catch(e){$("analysis").textContent=fallback+"\n"+e.message}
+};
 $("compareBtn").onclick=async()=>{
  $("comparison").textContent="Comparing cities…";
  try{
   const [a,b]=await Promise.all([locate($("cityA").value.trim()),locate($("cityB").value.trim())]);
-  const get=async p=>{const r=await fetch(AQ+"?"+new URLSearchParams({latitude:p.latitude,longitude:p.longitude,current:"us_aqi,pm2_5,pm10"}));if(!r.ok)throw Error("Comparison data unavailable.");return(await r.json()).current||{}};
+  const get=async p=>{const r=await fetch(AQ+"?"+new URLSearchParams({latitude:p.latitude,longitude:p.longitude,current:"us_aqi,pm2_5,pm10"}));if(!r.ok)throw Error("Could not load comparison data.");return(await r.json()).current||{}};
   const [x,y]=await Promise.all([get(a),get(b)]);
-  const ax=x.us_aqi==null?"Unavailable":Math.round(x.us_aqi)+" ("+band(Number(x.us_aqi))+")",by=y.us_aqi==null?"Unavailable":Math.round(y.us_aqi)+" ("+band(Number(y.us_aqi))+")";
-  $("comparison").textContent=a.name+", "+a.country+": AQI "+ax+", PM2.5 "+fmt(x.pm2_5)+" µg/m³, PM10 "+fmt(x.pm10)+" µg/m³ | "+b.name+", "+b.country+": AQI "+by+", PM2.5 "+fmt(y.pm2_5)+" µg/m³, PM10 "+fmt(y.pm10)+" µg/m³.";
+  const ax=x.us_aqi==null?"Unavailable":x.us_aqi+" ("+band(Number(x.us_aqi))+")",by=y.us_aqi==null?"Unavailable":y.us_aqi+" ("+band(Number(y.us_aqi))+")";
+  $("comparison").textContent=a.name+", "+a.country+": AQI "+ax+", PM2.5 "+fmt(x.pm2_5)+" µg/m³, PM10 "+fmt(x.pm10)+" µg/m³ | "+b.name+", "+b.country+": AQI "+by+", PM2.5 "+fmt(y.pm2_5)+" µg/m³, PM10 "+fmt(y.pm10)+" µg/m³";
  }catch(e){$("comparison").textContent=e.message}
 };
 $("chat").onsubmit=async e=>{
  e.preventDefault();const q=$("question").value.trim();if(!q)return;$("question").value="";
  const box=$("messages");box.textContent+="\nYou: "+q+"\nGLOBAL AI: Thinking…";
- try{const ans=await askAI("chat",{message:q});box.textContent=box.textContent.replace("GLOBAL AI: Thinking…","GLOBAL AI: "+(ans||"I can explain the dashboard readings. Current location: "+place.name+". "+insights(air?.current||{})))}
+ try{const ans=await askAI("chat",{message:q});box.textContent=box.textContent.replace("GLOBAL AI: Thinking…","GLOBAL AI: "+(ans||"AI chat is not connected yet. Configure the secure Worker to enable generated answers."))}
  catch(e){box.textContent=box.textContent.replace("GLOBAL AI: Thinking…","GLOBAL AI: "+e.message)}
 };
 if(typeof L!=="undefined"){
@@ -89,4 +83,4 @@ if(typeof L!=="undefined"){
  marker=L.circleMarker([place.latitude,place.longitude],{radius:9,color:"#fff",fillColor:"#58e0a3",fillOpacity:1}).addTo(map);
  map.on("click",e=>load({name:"Selected map point",country:"",latitude:e.latlng.lat,longitude:e.latlng.lng},false));
 }
-load(place,false).catch(e=>{$("updated").textContent=e.message});
+load(place,false).catch(()=>{});

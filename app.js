@@ -40,6 +40,7 @@ function renderInsights(d){
  const trend=vals.length>1?(last>first+5?"rising":last<first-5?"falling":"mostly steady"):"not available";
  const tips=Number.isFinite(n)&&n>100?"Air quality is elevated. Consider checking local official advisories and reducing prolonged strenuous outdoor activity if advised.":Number.isFinite(n)&&n>50?"Sensitive individuals may wish to follow local air-quality guidance.":"Continue checking local updates; model estimates can change.";
  $("basicInsights").textContent="Current modelled AQI: "+(Number.isFinite(n)?Math.round(n)+" · "+band(n):"unavailable")+". Highest listed pollutant concentration: "+(dominant?dominant[0]+" ("+fmt(dominant[1])+" µg/m³)":"not available")+". "+tips;
+ $("healthGuidance").textContent=!Number.isFinite(n)?"AQI unavailable.":n<=50?"Good range: continue normal activities and check updates.":n<=100?"Moderate range: unusually sensitive people may monitor local guidance.":n<=150?"Sensitive groups may reduce prolonged or heavy outdoor exertion and follow local advisories.":n<=200?"Consider limiting prolonged outdoor exertion and follow local guidance.":n<=300?"Limit prolonged outdoor exertion where possible and follow official advisories.":"Very high AQI estimate. Follow official local advisories and consider limiting outdoor exposure.";
  $("trendSummary").textContent="Next 24-hour model trend: "+trend+(Number.isFinite(first)&&Number.isFinite(last)?" (first "+Math.round(first)+" → last "+Math.round(last)+").":"; forecast samples are not a guarantee.");
 }
 async function loadWatchlist(){
@@ -69,6 +70,17 @@ async function askAI(action,extra){
  const r=await fetch(WORKER_URL.replace(/\/$/,"")+"/api/ai",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,location:place,airQuality:air?.current,...extra})});
  if(!r.ok)throw Error("AI service is not connected. Configure the secure Cloudflare Worker.");
  return (await r.json()).text;
+}
+const QUICK_CITIES=[["Chennai",13.0827,80.2707,"India"],["Coimbatore",11.0168,76.9558,"India"],["Madurai",9.9252,78.1198,"India"],["Ramanathapuram",9.3639,78.8395,"India"],["Delhi",28.6139,77.209,"India"],["Mumbai",19.076,72.8777,"India"],["London",51.5072,-.1276,"United Kingdom"],["Tokyo",35.6762,139.6503,"Japan"]];
+function getFavorites(){try{return JSON.parse(localStorage.getItem("globalAiFavorites")||"[]")}catch(e){return []}}
+function saveFavorites(items){try{localStorage.setItem("globalAiFavorites",JSON.stringify(items));return true}catch(e){return false}}
+function renderFavorites(){const root=$("favorites"),items=getFavorites();root.replaceChildren();if(!items.length){const n=document.createElement("span");n.className="note";n.textContent="No saved cities yet.";root.append(n);return}items.forEach((p,i)=>{const b=document.createElement("button");b.type="button";b.textContent=p.name+" ×";b.title="Open saved city; right-click to remove";b.onclick=()=>load(p).catch(e=>$("updated").textContent=e.message);b.oncontextmenu=e=>{e.preventDefault();const next=getFavorites();next.splice(i,1);saveFavorites(next);renderFavorites()};root.append(b)})}
+function initQuickCities(){
+ const root=$("quickCities");QUICK_CITIES.forEach(([name,latitude,longitude,country])=>{const b=document.createElement("button");b.type="button";b.textContent=name;b.onclick=()=>load({name,country,latitude,longitude});root.append(b)});
+ $("favoriteToggle").onclick=()=>{const items=getFavorites();if(items.some(x=>x.latitude===place.latitude&&x.longitude===place.longitude)){$("favoriteToggle").textContent="★ Already saved";return}items.push(place);if(saveFavorites(items)){renderFavorites();$("favoriteToggle").textContent="★ Saved"}else $("updated").textContent="Could not save favourites in this browser."};
+ $("shareReport").onclick=async()=>{if(!air?.current){$("updated").textContent="Load a city before sharing.";return}const t="GLOBAL AI · "+place.name+" · Modelled US AQI "+(air.current.us_aqi??"unavailable")+" · Open-Meteo/CAMS model estimate, not a ground sensor reading. "+location.href;try{if(navigator.share)await navigator.share({title:"GLOBAL AI air-quality report",text:t});else{await navigator.clipboard.writeText(t);$("updated").textContent="Report summary copied."}}catch(e){if(e.name!=="AbortError")$("updated").textContent="Sharing unavailable in this browser."}};
+ $("downloadForecast").onclick=()=>{if(!air?.hourly?.time){$("updated").textContent="Forecast data unavailable.";return}const rows=[["Time","US AQI","City","Data type"],...air.hourly.time.slice(0,24).map((t,i)=>[t,air.hourly.us_aqi?.[i]??"",place.name,"Model estimate"])];const csv=rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="GLOBAL-AI-forecast.csv";a.click();URL.revokeObjectURL(url)};
+ renderFavorites();
 }
 $("refreshData").onclick=async()=>{try{await load(place,false);await loadWatchlist();}catch(e){$("updated").textContent=e.message}};
 $("search").onclick=async()=>{try{const p=await locate($("city").value.trim());await load(p)}catch(e){$("updated").textContent=e.message}};
@@ -113,4 +125,4 @@ if(typeof L!=="undefined"){
  marker=L.circleMarker([place.latitude,place.longitude],{radius:9,color:"#fff",fillColor:"#58e0a3",fillOpacity:1}).addTo(map);
  map.on("click",e=>load({name:"Selected map point",country:"",latitude:e.latlng.lat,longitude:e.latlng.lng},false));
 }
-load(place,false).catch(()=>{});loadWatchlist();
+initQuickCities();load(place,false).catch(()=>{});loadWatchlist();

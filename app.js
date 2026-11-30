@@ -28,9 +28,32 @@ async function load(p,zoom=true){
   $("vpm25").textContent=fmt(c.pm2_5)+" µg/m³";$("vpm10").textContent=fmt(c.pm10)+" µg/m³";
   $("o3").textContent=fmt(c.ozone)+" µg/m³";$("so2").textContent=fmt(c.sulphur_dioxide)+" µg/m³";$("co").textContent=fmt(c.carbon_monoxide)+" µg/m³";
   if(marker)marker.setLatLng([p.latitude,p.longitude]);if(zoom&&map)map.setView([p.latitude,p.longitude],7);
-  draw(d);$("analysis").textContent="Location loaded. Select Analyse current location for an explanation.";
+  draw(d);renderInsights(d);$("analysis").textContent="Location loaded. Select Analyse current location for an explanation.";
  }catch(e){$("updated").textContent=e.message;throw e;}
 }
+
+function renderInsights(d){
+ const c=d.current||{},pollutants=[["PM2.5",Number(c.pm2_5)],["PM10",Number(c.pm10)],["NO₂",Number(c.nitrogen_dioxide)],["SO₂",Number(c.sulphur_dioxide)],["O₃",Number(c.ozone)]].filter(x=>Number.isFinite(x[1]));
+ const dominant=pollutants.sort((a,b)=>b[1]-a[1])[0];
+ const n=Number(c.us_aqi),h=d.hourly||{},vals=(h.us_aqi||[]).slice(0,24).map(Number).filter(Number.isFinite);
+ const first=vals[0],last=vals[vals.length-1];
+ const trend=vals.length>1?(last>first+5?"rising":last<first-5?"falling":"mostly steady"):"not available";
+ const tips=Number.isFinite(n)&&n>100?"Air quality is elevated. Consider checking local official advisories and reducing prolonged strenuous outdoor activity if advised.":Number.isFinite(n)&&n>50?"Sensitive individuals may wish to follow local air-quality guidance.":"Continue checking local updates; model estimates can change.";
+ $("insights").textContent="Current modelled AQI: "+(Number.isFinite(n)?Math.round(n)+" · "+band(n):"unavailable")+". Highest listed pollutant concentration: "+(dominant?dominant[0]+" ("+fmt(dominant[1])+" µg/m³)":"not available")+". "+tips;
+ $("trendSummary").textContent="Next 24-hour model trend: "+trend+(Number.isFinite(first)&&Number.isFinite(last)?" (first "+Math.round(first)+" → last "+Math.round(last)+").":"; forecast samples are not a guarantee.");
+}
+async function loadWatchlist(){
+ const cities=[["Chennai",13.0827,80.2707],["Coimbatore",11.0168,76.9558],["Delhi",28.6139,77.209],["London",51.5072,-.1276],["Tokyo",35.6762,139.6503]];
+ const root=$("watchlist");root.replaceChildren();
+ for(const [name,lat,lon] of cities){const card=document.createElement("article");card.innerHTML="<small></small><strong>—</strong><p></p>";card.querySelector("small").textContent=name;card.querySelector("p").textContent="Loading…";root.append(card)}
+ await Promise.all([...root.children].map(async(card,i)=>{
+  const [name,lat,lon]=cities[i];
+  try{const r=await fetch(AQ+"?"+new URLSearchParams({latitude:lat,longitude:lon,current:"us_aqi"}));if(!r.ok)throw Error();
+   const d=await r.json(),v=d.current?.us_aqi;card.querySelector("strong").textContent=v==null?"—":Math.round(v);card.querySelector("p").textContent=v==null?"AQI unavailable":band(Number(v))+" · model estimate";
+  }catch{card.querySelector("p").textContent="Data unavailable"}
+ }));
+}
+
 function draw(d){
  const h=d.hourly||{};if(chart)chart.destroy();
  chart=new Chart($("chart"),{type:"line",data:{labels:(h.time||[]).slice(0,24).map(t=>t.slice(11,16)),datasets:[{label:"US AQI",data:(h.us_aqi||[]).slice(0,24),borderColor:"#58e0a3",backgroundColor:"rgba(88,224,163,.12)",fill:true,tension:.3}]},options:{responsive:true,plugins:{legend:{display:true,labels:{color:"#d8e6ed"}}},scales:{x:{ticks:{color:"#91a9ba",maxTicksLimit:8}},y:{beginAtZero:true,ticks:{color:"#91a9ba"}}}}});
@@ -83,4 +106,4 @@ if(typeof L!=="undefined"){
  marker=L.circleMarker([place.latitude,place.longitude],{radius:9,color:"#fff",fillColor:"#58e0a3",fillOpacity:1}).addTo(map);
  map.on("click",e=>load({name:"Selected map point",country:"",latitude:e.latlng.lat,longitude:e.latlng.lng},false));
 }
-load(place,false).catch(()=>{});
+load(place,false).catch(()=>{});loadWatchlist();
